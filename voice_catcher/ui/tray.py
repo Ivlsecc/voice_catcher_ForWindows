@@ -14,6 +14,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
+from .. import autostart
 from ..config import app_data_dir
 from ..controller import State
 
@@ -92,6 +93,17 @@ class Tray(QSystemTrayIcon):
         stats_action.triggered.connect(on_show_stats)
         menu.addAction(stats_action)
 
+        menu.addSeparator()
+
+        # Галочка автозапуска. setChecked до подключения сигнала —
+        # иначе выставление начального состояния само вызовет обработчик
+        # и перезапишет реестр при каждом старте приложения.
+        self._autostart_action = QAction("Запускать при входе в Windows", menu)
+        self._autostart_action.setCheckable(True)
+        self._autostart_action.setChecked(autostart.is_enabled())
+        self._autostart_action.toggled.connect(self._on_autostart_toggled)
+        menu.addAction(self._autostart_action)
+
         config_action = QAction("Открыть папку настроек", menu)
         config_action.triggered.connect(self._open_config_folder)
         menu.addAction(config_action)
@@ -116,6 +128,22 @@ class Tray(QSystemTrayIcon):
     def set_state(self, state: State) -> None:
         self.setIcon(self._icons.get(state, self._icons[State.IDLE]))
         self.setToolTip(STATE_TOOLTIPS.get(state, "Voice Catcher"))
+
+    def _on_autostart_toggled(self, enabled: bool) -> None:
+        if autostart.set_enabled(enabled):
+            return
+        # Не смогли записать в реестр — возвращаем галочку в прежнее положение,
+        # иначе интерфейс врал бы о состоянии системы.
+        # blockSignals, чтобы откат не вызвал этот же обработчик повторно.
+        self._autostart_action.blockSignals(True)
+        self._autostart_action.setChecked(not enabled)
+        self._autostart_action.blockSignals(False)
+        self.showMessage(
+            "Voice Catcher",
+            "Не удалось изменить автозапуск — реестр недоступен.",
+            QSystemTrayIcon.MessageIcon.Warning,
+            4000,
+        )
 
     @staticmethod
     def _open_config_folder() -> None:
