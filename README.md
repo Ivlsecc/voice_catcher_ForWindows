@@ -1,7 +1,36 @@
-# Voice Catcher
+<p align="center">
+  <img src="assets/icon.ico" width="96" alt="Voice Catcher">
+</p>
 
-Голосовой транскрибатор для Windows. Зажал правый Ctrl → сказал фразу → отпустил →
-текст сам вставился туда, где стоял курсор. Работает офлайн на локальной модели Whisper.
+<h1 align="center">Voice Catcher</h1>
+
+<p align="center">
+  Голосовой транскрибатор для Windows. Зажал правый Ctrl → сказал фразу → отпустил →<br>
+  текст сам вставился туда, где стоял курсор. Полностью офлайн.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4" alt="Windows 10/11">
+  <img src="https://img.shields.io/badge/Python-3.12-3776AB" alt="Python 3.12">
+  <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT">
+</p>
+
+---
+
+Пока идёт запись — индикатор громкости. Пока работает модель — пульсирующие точки.
+Оверлей не забирает фокус, поэтому текст попадает именно туда, где стоял курсор.
+
+<p align="center">
+  <img src="assets/screenshot-overlay.png" width="300" alt="Оверлей: запись и распознавание">
+</p>
+
+Статистика показывает, сколько наговорил за день и какая была задержка на каждом шаге.
+
+<p align="center">
+  <img src="assets/screenshot-stats.png" width="720" alt="Окно статистики">
+</p>
+
+---
 
 Аналог [FluidVoice](https://github.com/altic-dev/FluidVoice) (macOS/Swift), переписанный под Windows на Python.
 
