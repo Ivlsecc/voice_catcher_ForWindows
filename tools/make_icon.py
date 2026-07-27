@@ -43,6 +43,11 @@ from PySide6.QtWidgets import QApplication
 # Размеры, которые Windows реально запрашивает.
 SIZES = (16, 24, 32, 48, 64, 128, 256)
 
+# До какого размера включительно рисуется упрощённый силуэт вместо
+# подробного знака. Проверено глазами: на 32 подробная волна ещё читается,
+# на 24 уже нет.
+SIMPLE_BELOW = 24
+
 OUT_PATH = Path(__file__).resolve().parent.parent / "assets" / "icon.ico"
 
 
@@ -102,19 +107,135 @@ def draw_logo(size: int) -> QImage:
     return image
 
 
-def load_source(path: Path, size: int) -> QImage:
-    """Отмасштабировать пользовательскую картинку под нужный размер."""
+def extract_glyph(path: Path) -> QImage:
+    """Вырезать светлый знак из картинки, сделав фон прозрачным.
+
+    Зачем это нужно. Картинки из графических генераторов приходят без
+    альфа-канала: фон залит почти чёрным, а не прозрачностью. Если такую
+    отмасштабировать как есть, получится квадрат с еле заметной плашкой
+    внутри — на тёмной панели задач он сольётся, на светлой будет чёрным
+    пятном с прямыми углами.
+
+    Поэтому мы берём из исходника только сам знак, а плашку рисуем заново
+    в compose() — уже с настоящей прозрачностью по углам.
+
+    Как определяем знак: по яркости. Альфа каждого пикселя становится равной
+    его яркости, то есть белое остаётся белым и непрозрачным, чёрный фон
+    полностью исчезает, а полутона на сглаженных краях дают мягкую границу.
+    Отдельный порог не нужен — яркость сама работает как маска.
+    """
     source = QImage(str(path))
     if source.isNull():
         raise SystemExit(f"Не могу прочитать {path}")
-    return source.scaled(
-        size,
-        size,
+    source = source.convertToFormat(QImage.Format.Format_ARGB32)
+
+    w, h = source.width(), source.height()
+    glyph = QImage(w, h, QImage.Format.Format_ARGB32)
+    glyph.fill(Qt.GlobalColor.transparent)
+
+    # Границы знака ищем попутно, чтобы потом обрезать пустые поля.
+    min_x, min_y, max_x, max_y = w, h, -1, -1
+
+    for y in range(h):
+        for x in range(w):
+            c = source.pixelColor(x, y)
+            # Яркость по восприятию: глаз чувствительнее к зелёному.
+            alpha = int(0.299 * c.red() + 0.587 * c.green() + 0.114 * c.blue())
+            if alpha < 24:
+                continue  # фон и шум генератора отбрасываем
+            glyph.setPixelColor(x, y, QColor(255, 255, 255, alpha))
+            min_x, max_x = min(min_x, x), max(max_x, x)
+            min_y, max_y = min(min_y, y), max(max_y, y)
+
+    if max_x < 0:
+        raise SystemExit("В картинке не нашлось светлого знака на тёмном фоне")
+
+    # Обрезаем до квадрата вокруг знака: так он окажется точно по центру
+    # плашки независимо от того, как был размещён в исходнике.
+    side = max(max_x - min_x, max_y - min_y) + 1
+    cx, cy = (min_x + max_x) // 2, (min_y + max_y) // 2
+    return glyph.copy(cx - side // 2, cy - side // 2, side, side)
+
+
+def compose(glyph: QImage, size: int) -> QImage:
+    """Собрать иконку: скруглённая плашка плюс знак по центру."""
+    image = QImage(size, size, QImage.Format.Format_ARGB32)
+    image.fill(Qt.GlobalColor.transparent)
+
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+
+    s = float(size)
+    margin = s * 0.05
+    box = QRectF(margin, margin, s - 2 * margin, s - 2 * margin)
+
+    path = QPainterPath()
+    path.addRoundedRect(box, box.width() * 0.235, box.width() * 0.235)
+    painter.fillPath(path, QColor("#0B0B0D"))
+
+    # Знак занимает 62% плашки — остальное поля. Знак впритык к краям
+    # выглядит тесно и хуже читается на мелких размерах.
+    glyph_side = box.width() * 0.62
+    scaled = glyph.scaled(
+        int(glyph_side),
+        int(glyph_side),
         Qt.AspectRatioMode.KeepAspectRatio,
         # SmoothTransformation — билинейное сглаживание. Без него уменьшение
         # в несколько раз даёт рваные края.
         Qt.TransformationMode.SmoothTransformation,
     )
+    painter.drawImage(
+        QPointF((s - scaled.width()) / 2, (s - scaled.height()) / 2), scaled
+    )
+    painter.end()
+    return image
+
+
+def draw_simple_wave(size: int) -> QImage:
+    """Упрощённый знак для мелких размеров: пять толстых столбиков.
+
+    Зачем. Подробная звуковая волна из одиннадцати тонких столбиков
+    прекрасно выглядит на 256 пикселях и превращается в пятно на 16:
+    там на каждый столбик приходится меньше пикселя.
+
+    16 px — это иконка в трее, то есть основное место, где её видят.
+    Поэтому для мелких размеров рисуется тот же по смыслу знак,
+    но из пяти столбиков вместо одиннадцати. Так поступают во всех
+    качественных наборах иконок: это не другой логотип, а его силуэт.
+    """
+    image = QImage(size, size, QImage.Format.Format_ARGB32)
+    image.fill(Qt.GlobalColor.transparent)
+
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    s = float(size)
+
+    margin = s * 0.05
+    box = QRectF(margin, margin, s - 2 * margin, s - 2 * margin)
+    path = QPainterPath()
+    path.addRoundedRect(box, box.width() * 0.235, box.width() * 0.235)
+    painter.fillPath(path, QColor("#0B0B0D"))
+
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("#FFFFFF"))
+
+    heights = (0.30, 0.62, 0.92, 0.62, 0.30)  # силуэт волны: центр выше краёв
+    area = s * 0.56
+    slot = area / len(heights)
+    bar_w = slot * 0.52
+    cx, cy = s / 2, s / 2
+
+    for i, factor in enumerate(heights):
+        bar_h = factor * s * 0.46
+        x = cx - area / 2 + i * slot + (slot - bar_w) / 2
+        radius = bar_w / 2
+        painter.drawRoundedRect(
+            QRectF(x, cy - bar_h / 2, bar_w, bar_h), radius, radius
+        )
+
+    painter.end()
+    return image
 
 
 def image_to_png_bytes(image: QImage) -> bytes:
@@ -171,14 +292,24 @@ def main() -> None:
     app = QApplication(sys.argv[:1])  # noqa: F841 — ссылка нужна, пока живёт main()
 
     source = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
+
+    glyph = None
     if source:
         print(f"Источник: {source}")
+        glyph = extract_glyph(source)
+        print(f"Знак вырезан: {glyph.width()}x{glyph.height()}, фон стал прозрачным")
     else:
         print("Источник: встроенный логотип (передай путь к PNG, чтобы взять свой)")
 
     images = []
     for size in SIZES:
-        image = load_source(source, size) if source else draw_logo(size)
+        if size <= SIMPLE_BELOW:
+            # На мелких размерах подробный знак не читается — берём силуэт.
+            image = draw_simple_wave(size) if glyph is not None else draw_logo(size)
+        elif glyph is not None:
+            image = compose(glyph, size)
+        else:
+            image = draw_logo(size)
         images.append(image_to_png_bytes(image))
 
     write_ico(images, SIZES, OUT_PATH)
