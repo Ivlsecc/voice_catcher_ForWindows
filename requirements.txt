@@ -1,0 +1,26 @@
+# Voice Catcher — зависимости
+#
+# ВАЖНО: ставить в Python 3.12, не 3.14.
+# ctranslate2 (движок под faster-whisper) не публикует Windows-колёса выше cp313.
+#
+#   py -3.12 -m venv .venv
+#   .\.venv\Scripts\Activate.ps1
+#   pip install -r requirements.txt
+
+# --- Аудио ---
+sounddevice>=0.5.5      # обёртка над PortAudio: захват микрофона через callback
+numpy>=1.26             # массивы сэмплов; faster-whisper принимает именно numpy
+soundfile>=0.12         # чтение/запись .wav — нужно только для scratch-скриптов
+
+# --- Распознавание речи ---
+faster-whisper>=1.1.0   # Whisper на CTranslate2; тянет за собой ctranslate2, tokenizers, onnxruntime (VAD)
+
+# --- Ввод и системная интеграция (Windows) ---
+pynput>=1.8.2           # глобальный хук клавиатуры с раздельными on_press/on_release
+pywin32>=306            # win32clipboard: полный контроль над буфером обмена
+
+# --- Интерфейс ---
+PySide6>=6.8            # Qt: трей-иконка, оверлей поверх окон, окно статистики
+
+# --- Конфиг ---
+tomli-w>=1.0            # запись TOML (чтение есть в stdlib как tomllib с 3.11)

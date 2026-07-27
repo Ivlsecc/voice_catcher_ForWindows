@@ -1,0 +1,26 @@
+# Виртуальное окружение — никогда не коммитим, оно пересоздаётся из requirements.txt
+.venv/
+venv/
+
+# Байткод Python и кэш инструментов
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# База статистики и локальный конфиг — это данные, а не код
+*.db
+*.db-journal
+config.toml
+
+# Временные записи с микрофона (этапы 1-2)
+scratch/*.wav
+
+# Сборка PyInstaller
+build/
+dist/
+*.spec.bak
+
+# IDE
+.vscode/
+.idea/
